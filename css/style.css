@@ -239,3 +239,4 @@ th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--lin
   .kid { width: 136px; } .kid .face { width: 84px; height: 84px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+.voice{display:flex;flex-direction:column;gap:12px}.voice .row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.voice select{font:inherit;color:inherit;flex:1 1 220px;min-width:0;max-width:420px;min-height:52px;padding:8px 12px;border:3px solid var(--line);border-radius:14px;background:#fff}.voice summary{cursor:pointer}.voice details p,.voice details ul{margin:8px 0 0}

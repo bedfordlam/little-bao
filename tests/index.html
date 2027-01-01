@@ -1,5 +1,6 @@
 <!doctype html><meta charset="utf-8"><title>Little Bao tests</title><pre id="out">running</pre>
 <iframe id="f" style="width:900px;height:900px"></iframe>
+<script src="voice-check.js"></script>
 <script>
 /* Checks the words, then plays every activity. Serve the folder and open /tests/. Restores saved progress afterwards. */
 const f = document.getElementById('f'), log = [], mine = () => Object.keys(localStorage).filter((k) => k.startsWith('little-bao')), before = mine().map((k) => [k, localStorage.getItem(k)]); let bad = 0, checks = 0;
@@ -371,7 +372,8 @@ f.onload = async () => {
     LB.sync.off(); w.localStorage.removeItem('kids-gist-key'); LB.use('H');
 
     /* No voice */
-    LB.voice = () => null; await go('#/'); ok($('.notice'), 'no voice notice'); await go('#/grownups'); ok($('details[open]'), 'voice help open');
+    LB.voice = () => null; await go('#/'); ok($('.notice'), 'no voice notice'); await go('#/grownups'); ok($('.grown').textContent.includes('No Cantonese voice was found'), 'says there is no voice');
+    await checkVoice(w, ok, 'yue', () => go('#/grownups'));
 
     /* Phone width */
     f.style.width = '360px'; await wait(50);

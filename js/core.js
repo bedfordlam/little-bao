@@ -145,15 +145,14 @@ window.LB = { shelves: [], strokes: {} };
   LB.stopAll = () => { timers.forEach(clearTimeout); timers = []; if (window.speechSynthesis) speechSynthesis.cancel(); LB.mic.stop(); if (LB.playing) { LB.playing.pause(); LB.playing = null; } };
 
   /* The Cantonese voice built into the device. */
-  LB.voice = () => { if (!window.speechSynthesis) return null; const v = speechSynthesis.getVoices(), hk = (x) => /^(yue|zh[-_]hk)/i.test(x.lang); return v.find((x) => hk(x) && x.localService) || v.find(hk) || null; };
+  LB.voices = DeviceVoice('yue');
+  LB.voice = () => LB.voices.get();
   let speechId = 0;
   /* Says Cantonese text. `done` runs when it finishes, or after a pause if there is no voice. */
   LB.speak = (text, opt) => {
     const o = opt || {}, my = ++speechId, finish = () => { if (my === speechId && o.done) o.done(); };
     if (!s.voice || !window.speechSynthesis || !LB.voice()) { if (o.done) LB.after(1200, finish); return; }
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text); u.lang = 'zh-HK'; u.voice = LB.voice(); u.rate = (o.slow != null ? o.slow : s.slow) ? .55 : .85;
-    u.onend = u.onerror = finish; speechSynthesis.speak(u);
+    LB.voices.say(text, { rate: (o.slow != null ? o.slow : s.slow) ? .55 : .85, done: finish });
   };
   LB.PRAISE = [['好叻呀！', 'Well done!'], ['做得好！', 'Good job!'], ['好嘢！', 'Yay!'], ['正呀！', 'Great!']];
   LB.cheer = () => { const p = LB.pick(LB.PRAISE); LB.speak(p[0]); return p; };

@@ -56,11 +56,7 @@
     root.innerHTML = `<div class="bar-top"><a class="round" href="#/" aria-label="Home">⌂</a><h1>For grown-ups</h1></div><section class="grown">
       <div class="toggles kidpick"><span>Child:</span>${LB.PROFILES.map((p) => `<button type="button" data-kid="${p.id}" aria-pressed="${p.id === me.id}">${p.id}</button>`).join('')}</div>
       <p>Each child has their own progress and settings. The child picked here is the one learning now. ${me.id}: ${s.days.length} ${s.days.length === 1 ? 'day' : 'days'} played.</p>
-      <h2>Voice</h2><p>${v ? `Cantonese voice: <b>${esc(v.name)}</b>.` : '<b>No Cantonese voice was found on this device.</b>'} <button type="button" class="small" data-test>Test: 你好</button></p>
-      <details ${v ? '' : 'open'}><summary>How to add a Cantonese voice</summary><ul>
-        <li><b>Android:</b> Settings › Accessibility › Text-to-speech › Speech Recognition &amp; Synthesis from Google › Install voice data › Cantonese (Hong Kong). The menu names differ a little between phones. Then reopen this page.</li>
-        <li><b>iPad or iPhone:</b> Settings › Accessibility › Spoken Content › Voices › Chinese (Hong Kong). Download a voice, then reopen this page.</li>
-        <li><b>Mac:</b> System Settings › Accessibility › Spoken Content › System voice › Manage Voices › Chinese (Hong Kong).</li></ul></details>
+      <h2>Voice</h2>${v ? '' : '<p><b>No Cantonese voice was found on this device.</b></p>'}<div class="voice" data-voice-box></div>
       <h2>Settings for ${me.id}</h2>${[['voice', 'Read words aloud'], ['slow', 'Speak slowly'], ['sound', 'Sound effects'], ['jyutping', 'Show jyutping'], ['english', 'Show English']].map(([k, label]) => `<label><input type="checkbox" data-set="${k}" ${s[k] ? 'checked' : ''}> ${label}</label>`).join('')}
       ${me.exam ? `<h2>Weekly True Light Exam</h2>${s.weeks.length ? `<div class="scroll"><table><thead><tr><th>Week</th><th>Words</th>${acts.map((a) => `<th>${a[2]}</th>`).join('')}</tr></thead><tbody>${s.weeks.map((wk) => { const t = LB.weekTopic('wk-' + wk.id); return `<tr><td><a href="#/exam/${wk.id}">${esc(wk.name)}</a></td><td>${wk.words.length}</td>${acts.map(([a]) => `<td>${LB.got(t.id, a)}/${LB.total(t, a)}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>` : '<p>No weeks yet.</p>'}
         <p>Add each week’s homework words on the <a href="#/exam">Weekly True Light Exam</a> page. The practice test shows the best number of words written without help.</p>` : ''}
@@ -75,7 +71,7 @@
     const $ = (q) => root.querySelector(q);
     root.querySelectorAll('[data-kid]').forEach((b) => { b.onclick = () => { LB.use(b.dataset.kid); grownups(); }; });
     LB.syncBind(root, grownups);
-    $('[data-test]').onclick = () => LB.speak('你好！', { slow: false });
+    LB.voices.picker($('[data-voice-box]'), 'small');
     root.querySelectorAll('[data-set]').forEach((b) => { b.onchange = () => { s[b.dataset.set] = b.checked; LB.save(); if (b.dataset.set === 'voice' && !b.checked && window.speechSynthesis) speechSynthesis.cancel(); }; });
     $('[data-save]').onclick = () => { const a = document.createElement('a'), url = URL.createObjectURL(new Blob([JSON.stringify({ app: 'little-bao', profiles: LB.everyone() })], { type: 'application/json' })); a.href = url; a.download = `little-bao-backup-${LB.today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000); };
     $('[data-open]').onchange = async (e) => {

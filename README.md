@@ -11,7 +11,7 @@ A Cantonese app for young children. Little Bao, a steamed bun, says each word, a
 - **Profiles A and H:** each child picks their letter when the app opens and has their own progress and settings. Tap the letter on the home page to switch.
 - **Weekly True Light Exam 每週默書 (H only):** a grown-up types or pastes the week’s homework words. Little Bao fills in jyutping, English and a picture for words it knows, and the rest can be added by hand. H then practises the words with Look, Listen, Say and Write, and takes a practice test: Bao says each word and H writes it from memory with no outline. After 3 misses on a stroke, or with 🙋, Bao helps, and that word goes on the “practise again” list. Older weeks stay available.
 - **Sync between devices (optional):** keeps both children’s progress and the weekly words the same on every phone and tablet, using a secret gist on your GitHub account. See below.
-- **For grown-ups:** voice check, settings (jyutping, English, slow voice), progress for each child, the weekly exam results, sync, and a backup file.
+- **For grown-ups:** voice picker, settings (jyutping, English, slow voice), progress for each child, the weekly exam results, sync, and a backup file.
 
 No accounts, no payments, no ads. Progress stays in the browser unless you turn on sync. The only download is the stroke order for new characters in the weekly words. It comes from cdn.jsdelivr.net once and is then kept on the device.
 
