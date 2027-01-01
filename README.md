@@ -13,7 +13,7 @@ A Cantonese app for young children. Little Bao, a steamed bun, says each word, a
 - **Sync between devices (optional):** keeps both children’s progress and the weekly words the same on every phone and tablet, using a secret gist on your GitHub account. See below.
 - **For grown-ups:** voice picker, settings (jyutping, English, slow voice), progress for each child, the weekly exam results, sync, and a backup file.
 
-No accounts, no payments, no ads. Progress stays in the browser unless you turn on sync. The only download is the stroke order for new characters in the weekly words. It comes from cdn.jsdelivr.net once and is then kept on the device.
+No accounts, no payments, no ads. Progress stays in the browser unless you turn on sync. The only download is the stroke order for new characters in the weekly words. It comes from cdn.jsdelivr.net once and is then kept on the device. Voices marked “uses the internet” send the words being spoken to the browser’s maker, such as Google.
 
 ## Run it
 
