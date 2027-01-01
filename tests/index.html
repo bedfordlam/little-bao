@@ -1,0 +1,388 @@
+<!doctype html><meta charset="utf-8"><title>Little Bao tests</title><pre id="out">running</pre>
+<iframe id="f" style="width:900px;height:900px"></iframe>
+<script>
+/* Checks the words, then plays every activity. Serve the folder and open /tests/. Restores saved progress afterwards. */
+const f = document.getElementById('f'), log = [], mine = () => Object.keys(localStorage).filter((k) => k.startsWith('little-bao')), before = mine().map((k) => [k, localStorage.getItem(k)]); let bad = 0, checks = 0;
+/* Never sync test progress to a real gist: the app loads only after this browser's sync settings are put aside. */
+const here = ['localhost', '127.0.0.1', ''].includes(location.hostname) || /^192\.168\.|^10\./.test(location.hostname);
+if (here) { localStorage.removeItem('little-bao-sync'); f.src = '../index.html'; } else document.getElementById('out').textContent = 'The tests change saved progress, so they only run from serve.py on your own computer, not on the live site.';
+const ok = (c, m) => { checks++; document.getElementById('out').textContent = `running… ${Math.round(performance.now() / 1000)}s, check ${checks}: ${m}`; if (!c) { bad++; if (log.length < 60) log.push('FAIL ' + m); } };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const SYL = /^(?:(?:b|p|m|f|d|t|n|l|gw|kw|g|k|ng|h|w|z|c|s|j)?(?:aa|a|e|i|o|u|oe|eo|yu)(?:i|u|m|n|ng|p|t|k)?|m|ng)[1-6]$/;
+f.onload = async () => {
+  if (f.dataset.done || !f.contentWindow.LB) return; f.dataset.done = 1;
+  try {
+    const w = f.contentWindow, d = w.document, LB = w.LB, $ = (s) => d.querySelector(s), $$ = (s) => [...d.querySelectorAll(s)];
+    w.addEventListener('error', (e) => ok(false, 'script error ' + e.message)); LB.replace(null);
+    const spoken = []; LB.speak = (t, o) => { spoken.push(t); if (o && o.done) o.done(); };
+    LB.voice = () => ({ name: 'Test voice' });
+    const go = (h) => new Promise((r) => { if (w.location.hash === h) { w.dispatchEvent(new w.HashChangeEvent('hashchange')); return setTimeout(r, 0); } w.addEventListener('hashchange', () => setTimeout(r, 0), { once: true }); w.location.hash = h; });
+    const shown = (el) => !!el && w.getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0;
+    const fits = (m) => ok(d.documentElement.scrollWidth <= w.innerWidth, 'too wide: ' + m);
+    const T = LB.topics();
+    const until = async (fn, ms) => { for (let t = 0; t < (ms || 30000); t += 40) { if (fn()) return true; await wait(40); } return fn(); };
+
+    /* Profiles: pick who is learning first. Progress from before profiles goes to A. */
+    for (const p of ['H', 'A']) { LB.use(p); LB.replace(null); }
+    w.localStorage.removeItem('little-bao-who'); w.localStorage.removeItem('little-bao-strokes');
+    w.localStorage.setItem('little-bao-v1', JSON.stringify({ done: { numbers: { look: 3 } } })); w.localStorage.removeItem('little-bao-v1:A'); LB.load();
+    ok(LB.who() === null && LB.got('numbers', 'look') === 3, 'old progress goes to A'); w.localStorage.removeItem('little-bao-v1'); LB.replace(null);
+    await go('#/topic/numbers'); ok($$('[data-who]').length === 2 && !$('.shelf') && !$('.acts'), 'who is learning comes first'); fits('who');
+    $('[data-who="A"]').click(); await wait(30);
+    ok(LB.who() === 'A' && w.localStorage.getItem('little-bao-who') === 'A' && w.location.hash === '#/' && $('.shelf') && !$('.exam-card') && $('.kid-badge').textContent === 'A', 'A is learning');
+
+    /* The words */
+    ok(new Set(T.map((t) => t.id)).size === T.length, 'topic ids unique');
+    T.forEach((t) => {
+      ok(t.words.length >= 8, 'few words ' + t.id);
+      ok(new Set(t.words.map((x) => x.p)).size === t.words.length, 'pictures repeat in ' + t.id);
+      ok(new Set(t.words.map((x) => x.c)).size === t.words.length, 'words repeat in ' + t.id);
+      t.words.forEach((x) => {
+        const s = x.j.split(' ');
+        ok(x.c && x.e && x.p && s.length === [...x.c].length, `jyutping count ${t.id} ${x.c} ${x.j}`);
+        s.forEach((y) => ok(SYL.test(y), `jyutping ${x.c} ${y}`));
+        ok(/^[㐀-鿿]+$/.test(x.c), 'characters ' + x.c);
+      });
+      const wl = LB.writeList(t); ok(wl.length >= 4, 'few to write ' + t.id);
+      wl.forEach((x) => [...x.c].forEach((c) => { const s = LB.strokes[c]; ok(s && s.strokes.length && s.strokes.length === s.medians.length, 'strokes ' + c); }));
+    });
+
+    /* Classroom data */
+    [...LB.PICTURES, ...LB.TONE_SETS.ji, ...LB.TONE_SETS.si].forEach((x) => { ok(SYL.test(x.j) && x.c.length === 1 && x.p && x.e, 'lesson word ' + x.c); });
+    LB.PICTURES.forEach((x) => ok(LB.strokes[x.c] && x.hint, 'picture strokes ' + x.c));
+    Object.values(LB.TONE_SETS).forEach((set) => ok(set.map((x) => x.j.slice(-1)).join('') === '123456' && new Set(set.map((x) => x.j.slice(0, -1))).size === 1, 'tone set ' + set[0].j));
+    for (let k = 0; k < 300; k++) for (const id of ['count', 'add', 'minus']) {
+      const L = LB.lesson(id), q = L.make(L.setup()), v = q.opts.map((o) => +o.key);
+      ok(q.opts.length === 4 && new Set(v).size === 4 && v.includes(+q.answer) && v.every((x) => x >= 1 && x <= 10), 'number options ' + id + ' ' + v);
+      if (id === 'add') ok(q.a >= 1 && q.b >= 1 && q.a + q.b <= 10 && +q.answer === q.a + q.b, 'add ' + q.a + '+' + q.b);
+      if (id === 'minus') ok(q.b >= 1 && q.a <= 10 && q.b < q.a && +q.answer === q.a - q.b, 'minus ' + q.a + '-' + q.b);
+    }
+    const two = LB.lesson('count').make({ next: () => 2 }); ok(two.sayAfter === '兩個' && /兩個/.test(two.reveal) && /loeng/.test(two.reveal), 'two things is 兩個');
+    const three = LB.lesson('count').make({ next: () => 3 }); ok(three.sayAfter === '三個', 'three things is 三個');
+
+    /* Home and topics */
+    await go('#/'); ok($$('.topic-card:not(.lesson)').length === T.length && $$('.topic-card.lesson').length === LB.LESSONS.length, 'home cards'); ok(!$('.notice'), 'no voice notice when there is a voice'); fits('home');
+    for (const t of T) { await go('#/topic/' + t.id); ok($$('.act').length === 4 && $$('.chips button').length === t.words.length, 'topic ' + t.id); fits('topic ' + t.id); }
+    spoken.length = 0; $('.chips button').click(); ok(spoken[0] === T[T.length - 1].words[0].c, 'chip speaks');
+
+    /* Look */
+    const nums = LB.byId('numbers'); spoken.length = 0; await go('#/look/numbers');
+    ok($('.word .han').textContent === '一' && spoken[0] === '一' && $('[data-prev]').disabled, 'look starts'); fits('look');
+    $('[data-next]').click(); ok($('.word .han').textContent === '二', 'look next'); $('[data-prev]').click(); ok($('.word .han').textContent === '一', 'look back');
+    for (let i = 0; i < nums.words.length; i++) { ok($('.word .han').textContent === nums.words[i].c && $('.word .jp').textContent.replace(/\s/g, '') === nums.words[i].j.replace(/\s/g, ''), 'look card ' + i); $('[data-next]').click(); }
+    ok($('.end') && LB.got('numbers', 'look') === nums.words.length, 'look finished'); fits('look end');
+    $('[data-slow]') === null || ok(false, 'end has no slow button');
+    await go('#/look/numbers'); $('[data-slow]').click(); ok(LB.state().slow === true, 'slow saved'); $('[data-slow]').click();
+    await go('#/look/dimsum'); for (let i = 0; i < 3; i++) $('[data-next]').click(); ok($('.word .han').textContent === '叉燒包' && $('.word .pic svg.bao'), 'Little Bao as a picture');
+    await go('#/look/bignumbers'); ok($('.word .pic .digits').textContent === '11', 'digits as a picture'); fits('digits');
+    LB.state().listenMode = 'pic'; await go('#/listen/bignumbers'); ok($$('.opt .digits').length === 4, 'digits in Listen');
+
+    /* Listen, in pictures then characters */
+    for (const [id, mode] of [['animals', 'pic'], ['food', 'char']]) {
+      const t = LB.byId(id), N = LB.total(t, 'listen'); LB.state().listenMode = mode; spoken.length = 0; await go('#/listen/' + id);
+      for (let r = 0; r < N; r++) {
+        fits('listen ' + id); const said = spoken[spoken.length - 1], word = t.words.find((x) => x.c === said), opts = $$('.opt');
+        ok(word, 'listen says a word ' + said); ok(opts.length === 4, 'four options');
+        const label = (b) => b.getAttribute('aria-label'), key = mode === 'pic' ? word.e : word.c;
+        ok(opts.filter((b) => label(b) === key).length === 1, 'one right answer ' + said);
+        ok(mode === 'pic' ? opts.every((b) => b.querySelector('.pic')) : opts.every((b) => b.querySelector('.han')), 'mode shown ' + mode);
+        if (r === 0) { opts.find((b) => label(b) !== key).click(); ok($('.opt.wrong') && !shown($('[data-next]')) && spoken[spoken.length - 1] === said, 'wrong keeps trying'); }
+        $$('.opt').find((b) => label(b) === key).click(); ok(shown($('[data-next]')) && $('.opt.right') && $('.reveal .han').textContent === word.c, 'right ' + said);
+        $('[data-next]').click();
+      }
+      ok($('.end') && LB.got(id, 'listen') === N - 1, 'listen score ' + id + ' ' + LB.got(id, 'listen'));
+    }
+    await go('#/listen/fruit'); $('[data-mode="char"]').click(); ok(LB.state().listenMode === 'char' && $$('.opt .han').length === 4, 'mode switch');
+
+    /* Say, without and then with a microphone */
+    const realMic = Object.assign({}, LB.mic);
+    LB.mic.can = () => false; const fam = LB.byId('family'), n = LB.total(fam, 'say'); await go('#/say/family');
+    for (let i = 0; i < n; i++) { fits('say'); ok($('[data-said]') && /Skip/.test($('[data-next]').textContent), 'say ready'); $('[data-said]').click(); ok(/Next/.test($('[data-next]').textContent), 'said'); $('[data-next]').click(); }
+    ok($('.end') && LB.got('family', 'say') === n, 'say finished');
+    let played = 0; LB.mic.can = () => true; LB.mic.record = async () => new w.Blob(['x']); LB.mic.play = async () => { played++; };
+    await go('#/say/body'); ok($('[data-mine]').disabled, 'nothing to play yet'); $('[data-rec]').click(); await wait(20);
+    ok(!$('[data-mine]').disabled && played === 1 && /Next/.test($('[data-next]').textContent), 'recorded and played back');
+    $('[data-next]').click(); ok(LB.got('body', 'say') === 1, 'say counted');
+    LB.mic.record = async () => { throw new Error('denied'); }; $('[data-rec]').click(); await wait(20); ok(/microphone is off/.test($('[data-text]').textContent), 'denied mic');
+    Object.assign(LB.mic, realMic);
+
+    /* Write: draw each stroke along its middle line */
+    const draw = async (c, after) => {
+      const svg = $('[data-hw] svg'), wr = svg.getBoundingClientRect(), size = wr.width, data = LB.strokes[c], pad = Math.round(size * .06);
+      const scale = (size - 2 * pad) / 1024, xo = pad, yo = 124 * scale + pad;
+      const at = (p) => ({ clientX: wr.left + p[0] * scale + xo, clientY: wr.top + size - yo - p[1] * scale });
+      for (const [s, m] of data.medians.entries()) {
+        const pts = []; for (let i = 0; i < m.length - 1; i++) for (let k = 0; k < 4; k++) pts.push([m[i][0] + (m[i + 1][0] - m[i][0]) * k / 4, m[i][1] + (m[i + 1][1] - m[i][1]) * k / 4]); pts.push(m[m.length - 1]);
+        svg.dispatchEvent(new w.MouseEvent('mousedown', Object.assign({ bubbles: true }, at(pts[0]))));
+        for (const p of pts.slice(1)) { svg.dispatchEvent(new w.MouseEvent('mousemove', Object.assign({ bubbles: true }, at(p)))); }
+        d.dispatchEvent(new w.MouseEvent('mouseup', Object.assign({ bubbles: true }, at(pts[pts.length - 1])))); await wait(60);
+        if (after) after(s);
+      }
+    };
+    const mode = () => $('.grid') && $('.grid').dataset.mode, steps = () => $$('.strip li').map((li) => li.className || '-');
+    for (const id of ['nature', 'transport']) {
+      const t = LB.byId(id), list = LB.writeList(t); await go('#/write/' + id);
+      for (let i = 0; i < list.length; i++) {
+        fits('write ' + id); const chars = [...list[i].c];
+        if (i === 1) { ok(/Skip/.test($('[data-next]').textContent), 'can skip'); $('[data-next]').click(); continue; }
+        for (let k = 0; k < chars.length; k++) {
+          const c = chars[k], n = LB.strokes[c].strokes.length;
+          ok(await until(() => $('.grid') && $('.grid').dataset.char === c), 'writing ' + c);
+          ok(steps().length === n && $$('.strip li')[n - 1].querySelectorAll('path').length === n && $('.count').textContent.includes(n + '畫'), 'strip for ' + c);
+          ok(mode() === 'demo', 'Bao shows ' + c + ' first');
+          if (id === 'nature' && i === 2) { $('.grid').dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true })); ok(mode() === 'quiz', 'tap skips the demo'); }
+          else {
+            ok(await until(() => steps().includes('now')), 'strip follows the demo ' + c);
+            ok(await until(() => mode() === 'quiz'), 'demo ends ' + c);
+          }
+          await wait(60); ok(steps()[0] === 'now' && steps().slice(1).every((x) => x === '-'), 'strip at stroke 1 ' + steps().join());
+          if (n > 1) { const box = (x) => $$('.strip li')[x].getBoundingClientRect().width, dot = (x) => w.getComputedStyle($$('.strip li')[x].querySelector('.start')).display; ok(await until(() => box(0) > 1.8 * box(1), 2000) && dot(0) !== 'none' && dot(1) === 'none', 'next stroke box is big ' + box(0) + ' ' + box(1)); }
+          await draw(c, (s) => { if (s === 0 && n > 1) ok(steps()[0] === 'done' && steps()[1] === 'now', 'strip follows writing ' + c + ' ' + steps().join()); });
+          ok(await until(() => mode() === 'done', 5000), 'finished ' + c); ok(steps().every((x) => x === 'done'), 'strip done ' + c);
+        }
+        ok(await until(() => /Next/.test($('[data-next]').textContent), 5000), `wrote ${list[i].c}: ${$('[data-text]').textContent}`); $('[data-next]').click();
+      }
+      ok($('.end') && LB.got(id, 'write') === list.length - 1, 'write score ' + id + ' ' + LB.got(id, 'write'));
+    }
+    ok(LB.writeList(LB.byId('family')).every((x) => !x.c.includes('嫲')), 'no stroke data, not written');
+    await go('#/write/numbers'); ok(await until(() => mode() === 'quiz'), 'numbers ready'); $('[data-watch]').click(); ok(mode() === 'demo', 'watch again'); ok(await until(() => mode() === 'quiz'), 'back to writing');
+    $('[data-again]').click(); ok(mode() === 'quiz' && steps()[0] === 'now', 'start again');
+
+    /* Classroom */
+    for (const L of LB.LESSONS) {
+      spoken.length = 0; await go('#/class/' + L.id); fits('class ' + L.id);
+      if (L.intro) {
+        ok($$('.tone').length === 6 && $$('.tone .contour').length === 6, 'tone chart'); $$('.tone')[1].click(); ok(spoken[spoken.length - 1] === LB.TONE_SETS.ji[1].c && $('.tone.on'), 'tone speaks');
+        $('[data-set="si"]').click(); $$('.tone')[3].click(); ok(spoken[spoken.length - 1] === '時', 'tone set switch'); $('[data-play]').click();
+      }
+      for (let r = 0; r < LB.ROUNDS; r++) {
+        const q = LB.current, opts = $$('.opt'); fits(L.id + ' round');
+        ok(opts.length === 4 && new Set(opts.map((b) => b.dataset.key)).size === 4 && opts.filter((b) => b.dataset.key === q.answer).length === 1, 'options ' + L.id);
+        if (L.id === 'count') { ok($$('[data-count] button').length === q.n, 'count shows ' + q.n); $$('[data-count] button').forEach((b) => b.click()); ok(spoken[spoken.length - 1] === '一二三四五六七八九十'[q.n - 1] && $$('[data-count] .on').length === q.n, 'counted aloud'); }
+        if (L.id === 'add') ok($$('.sum .things span').length === q.a + q.b && spoken[spoken.length - 1].includes('加'), 'add shown');
+        if (L.id === 'minus') ok($$('.things .gone').length === q.b && $$('.things span').length === q.a, 'minus shown');
+        if (L.id === 'tones') ok(spoken[spoken.length - 1] === q.answer, 'tone said');
+        if (r === 0) { opts.find((b) => b.dataset.key !== q.answer).click(); ok(!shown($('[data-next]')) && $('.opt.wrong'), 'wrong ' + L.id); }
+        $$('.opt').find((b) => b.dataset.key === q.answer).click();
+        ok(shown($('[data-next]')) && $('.opt.right') && $('.reveal').textContent.trim().length > 0, 'right ' + L.id);
+        if (L.id === 'pictures') { await wait(30); ok($('[data-hw2] svg') && spoken.includes(q.answer), 'picture character drawn and said'); }
+        $('[data-next]').click();
+      }
+      ok($('.end') && LB.lessonBest(L.id) === LB.ROUNDS - 1, 'lesson score ' + L.id + ' ' + LB.lessonBest(L.id)); fits('class end ' + L.id);
+    }
+    await go('#/'); ok($$('.lesson .meter i').every((x) => x.style.width === '83%'), 'lesson meters');
+
+    /* Grown-ups, settings and backup */
+    await go('#/grownups'); fits('grownups'); ok($$('tbody tr').length === T.length + LB.LESSONS.length, 'progress tables');
+    const jy = $('[data-set="jyutping"]'); jy.checked = false; jy.dispatchEvent(new w.Event('change')); await go('#/look/fruit'); ok(!$('.word .jp') && $('.word .en'), 'jyutping hidden');
+    LB.state().jyutping = true; LB.save();
+    const copy = JSON.parse(JSON.stringify(Object.assign({ app: 'little-bao' }, LB.state()))); LB.replace(null); LB.replace(copy);
+    ok(LB.got('numbers', 'look') === nums.words.length && LB.got('family', 'say') === n && LB.lessonBest('count') === 5, 'backup');
+    LB.replace({ voice: 'yes', listenMode: '<b>', done: { numbers: { look: 999, listen: 'x' }, nope: { look: 3 } }, lessons: { count: 99, nope: 3, add: 'x' }, days: ['<b>', '2026-01-02'] });
+    const s = LB.state(); ok(s.voice === true && s.listenMode === 'pic' && s.done.numbers.look === nums.words.length && !s.done.numbers.listen && !s.done.nope && s.days.length === 1 && s.lessons.count === 6 && Object.keys(s.lessons).length === 1, 'bad backup is cleaned');
+
+    /* Profiles keep progress apart; only H has the Weekly True Light Exam */
+    const aLook = LB.got('numbers', 'look');
+    await go('#/exam'); ok($('.top') && !$('.exam-card'), 'A has no weekly exam'); await go('#/exam-edit/new'); ok(!$('.edit') && LB.state().weeks.length === 0, 'A cannot add weeks');
+    await go('#/who'); $('[data-who="H"]').click(); await wait(30);
+    ok(LB.who() === 'H' && LB.got('numbers', 'look') === 0 && $('.exam-card') && $('.kid-badge').textContent === 'H', 'H has its own progress and the weekly exam'); fits('home H');
+    const ten = JSON.parse(JSON.stringify(LB.strokes['十'])), fetched = [];
+    delete LB.strokes['默']; delete LB.strokes['囧'];
+    w.fetch = async (url) => { const c = decodeURIComponent(url.split('/').pop().replace(/\.json$/, '')); fetched.push(c); return c === '囧' ? { ok: false, status: 404, json: async () => ({}) } : { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(ten)) }; };
+    await go('#/exam'); ok($('.empty a[href="#/exam-edit/new"]'), 'no weeks yet'); fits('exam empty');
+    await go('#/exam-edit/new'); await wait(30);
+    const wk = LB.state().weeks[0], wid = wk && 'wk-' + wk.id;
+    ok(wk && w.location.hash === '#/exam-edit/' + wk.id && $('[data-add]'), 'new week'); fits('edit empty');
+    $('[data-add]').value = '默書 學校, 默書\n囧、<img src=x onerror=alert(1)>老師'; $('[data-addgo]').click();
+    ok(wk.words.map((x) => x.c).join() === '默書,學校,囧,老師' && !d.querySelector('img') && /Added 4 words\. 1 word already/.test($('[data-note]').textContent), 'words added ' + wk.words.map((x) => x.c).join() + ' ' + $('[data-note]').textContent);
+    ok(wk.words[1].j === 'hok6 haau6' && wk.words[1].e === 'school' && wk.words[1].p === '🏫' && wk.words[0].j === '' && wk.words[0].e === '' && wk.words[3].j === 'lou5 si1', 'known words filled in');
+    ok(await until(() => /囧/.test($('[data-strokes]').textContent), 3000), 'missing stroke order named: ' + $('[data-strokes]').textContent);
+    ok(fetched.includes('默') && fetched.includes('囧') && !fetched.includes('學') && LB.strokes['默'] && JSON.parse(w.localStorage.getItem('little-bao-strokes'))['默'], 'stroke order downloaded and kept');
+    const field = (i, k) => $$('.edit-list li')[i].querySelector(`[data-f="${k}"]`), change = (el, v) => { el.value = v; el.dispatchEvent(new w.Event('change')); };
+    change(field(0, 'e'), 'dictation'); change(field(0, 'j'), ' Mak6  SYU1! '); ok(wk.words[0].e === 'dictation' && wk.words[0].j === 'mak6 syu1' && field(0, 'j').value === 'mak6 syu1', 'details saved and tidied');
+    change(field(0, 'c'), '學校'); ok(wk.words[0].c === '默書' && field(0, 'c').value === '默書' && /already/.test($('[data-note]').textContent), 'no repeated words');
+    change(field(0, 'c'), 'abc'); ok(wk.words[0].c === '默書' && /Chinese character/.test($('[data-note]').textContent), 'a word needs characters');
+    $$('[data-del]')[3].click(); ok(wk.words.length === 3 && $$('.edit-list li').length === 3, 'word removed'); fits('edit');
+    change($('[data-name]'), 'Week 1 <b>x</b>'); ok(wk.name === 'Week 1 <b>x</b>', 'week name');
+    ok(JSON.parse(w.localStorage.getItem('little-bao-v1:H')).weeks[0].words.length === 3, 'week saved');
+
+    await go('#/exam');
+    ok($$('.act').length === 5 && $('.act.test') && $$('.chips button').length === 3 && $('.week-head h2').textContent.includes('Week 1 <b>x</b>') && !$('.week-head h2 b'), 'week page'); fits('week page');
+    ok($('.act.write small').textContent === '0/2' && $('.act.test small').textContent === '0/2' && $('.act.listen small').textContent === '0/3', 'week counts');
+    ok(/囧/.test($('[data-strokes]').textContent), 'week page names missing stroke order');
+    await go('#/'); ok($('.exam-card b').textContent === 'Week 1 <b>x</b>' && /3 words/.test($('.exam-card').textContent), 'home card');
+
+    spoken.length = 0; await go('#/look/' + wid);
+    ok($('.word .han').textContent === '默書' && $('.word .en').textContent === 'dictation' && $('.word .jp') && !$('.word .pic') && spoken[0] === '默書' && $('.bar-top a').getAttribute('href') === '#/exam/' + wk.id, 'week look');
+    $('[data-next]').click(); $('[data-next]').click(); ok($('.word .han').textContent === '囧' && !$('.word .jp') && !$('.word .en'), 'bare word card');
+    $('[data-next]').click(); ok($('.end') && LB.got(wid, 'look') === 3 && $('.end a.alt').getAttribute('href') === '#/exam/' + wk.id, 'week look finished');
+
+    spoken.length = 0; await go('#/listen/' + wid); ok($('.toggles').hidden && $$('.opt .han').length === 3, 'week listen uses characters');
+    for (let r = 0; r < 3; r++) { const said = spoken[spoken.length - 1]; $$('.opt').find((b) => b.getAttribute('aria-label') === said).click(); $('[data-next]').click(); }
+    ok($('.end') && LB.got(wid, 'listen') === 3, 'week listen finished');
+
+    const wl = LB.writeList(LB.byId(wid)); ok(wl.map((x) => x.c).join() === '默書,學校', 'week write list');
+    await go('#/write/' + wid);
+    for (const x of wl) {
+      for (const c of [...x.c]) { ok(await until(() => $('.grid') && $('.grid').dataset.char === c), 'week writing ' + c); $('.grid').dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true })); await wait(60); await draw(c); ok(await until(() => mode() === 'done', 5000), 'week wrote ' + c); }
+      ok(await until(() => /Next/.test($('[data-next]').textContent), 5000), 'week word written ' + x.c); $('[data-next]').click();
+    }
+    ok($('.end') && LB.got(wid, 'write') === 2, 'week write finished');
+
+    spoken.length = 0; await go('#/test/' + wid); ok(await until(() => $('.grid')), 'test starts'); fits('test');
+    const firstWord = spoken[0];
+    for (let i = 0; i < 2; i++) {
+      const word = spoken.filter((x) => x === '默書' || x === '學校').pop();
+      ok($('.blanks') && $$('.blanks span').length === 2 && !$('.blanks').textContent.trim() && $('.clue').hidden, 'test hides the word ' + word);
+      for (const [k, c] of [...word].entries()) {
+        ok(await until(() => $('.grid') && $('.grid').dataset.char === c), 'test asks for ' + c);
+        if (i === 0 && k === 0) { $('[data-show]').click(); ok(mode() === 'demo', 'show me'); ok(await until(() => mode() === 'quiz', 20000), 'back to writing after show me'); }
+        await wait(60); await draw(c); ok(await until(() => mode() === 'done', 5000), 'test wrote ' + c);
+        if (k === 0) ok(await until(() => $('.blanks .got') && $('.blanks .got').textContent === c), 'first character shown');
+      }
+      ok(await until(() => /Next/.test($('[data-next]').textContent), 5000) && $('.flash .han').textContent === word, 'test shows the word');
+      ok(i === 0 ? /Practise/.test($('[data-text]').textContent) : /No help/.test($('[data-text]').textContent), 'test result ' + $('[data-text]').textContent);
+      $('[data-next]').click();
+    }
+    ok($('.end') && LB.got(wid, 'test') === 1 && /1 of 2/.test($('.end').textContent) && $('.end').textContent.includes(firstWord), 'test score: ' + ($('.end') && $('.end').textContent));
+    const realVoice = LB.voice; LB.voice = () => null; await go('#/test/' + wid); ok(await until(() => $('.clue')) && !$('.clue').hidden && $('.clue').textContent.length > 2, 'clue shown without a voice');
+    LB.voice = realVoice; await go('#/test/' + wid); ok(await until(() => $('.clue')) && $('.clue').hidden, 'clue hidden with a voice'); $('[data-clue]').click(); ok(!$('.clue').hidden, 'clue button');
+
+    await go('#/exam-edit/new'); await wait(30); const wk2 = LB.state().weeks[0];
+    ok(LB.state().weeks.length === 2 && wk2 !== wk && wk2.words.length === 0, 'second week');
+    await go('#/exam-edit/new'); await wait(30); ok(LB.state().weeks.length === 2, 'empty week reused');
+    $('[data-add]').value = '真光'; $('[data-addgo]').click(); ok(wk2.words.length === 1, 'second week word');
+    await go('#/exam'); ok($('.week-head h2').textContent.includes(wk2.name) && $$('.weeks a').length === 1 && $('.weeks a').getAttribute('href') === '#/exam/' + wk.id, 'other weeks listed');
+    await go('#/exam/' + wk.id); ok($('.week-head h2').textContent.includes('Week 1') && $('.act.test small').textContent === '1/2', 'older week opens');
+    await go('#/exam-edit/' + wk2.id); w.confirm = () => true; LB.mark('wk-' + wk2.id, 'look', 1); $('[data-drop]').click(); await wait(30);
+    ok(LB.state().weeks.length === 1 && !LB.state().done['wk-' + wk2.id] && w.location.hash === '#/exam', 'week deleted');
+
+    await go('#/grownups'); ok($$('tbody tr').length === T.length + LB.LESSONS.length + 1 && $('[data-kid="H"]').getAttribute('aria-pressed') === 'true', 'H grown-ups tables'); fits('grownups H');
+    $('[data-kid="A"]').click(); ok(LB.who() === 'A' && $$('tbody tr').length === T.length + LB.LESSONS.length && LB.got('numbers', 'look') === aLook, 'switch child on grown-ups page');
+    const all = JSON.parse(JSON.stringify({ app: 'little-bao', profiles: LB.everyone() }));
+    ok(all.profiles.H.weeks.length === 1 && all.profiles.A.weeks.length === 0, 'backup holds both children');
+    for (const p of ['A', 'H']) { LB.use(p); LB.replace(null); }
+    LB.absorb(all.profiles, true); ok(LB.who() === 'H' && LB.state().weeks[0].words.length === 3 && LB.got(wid, 'test') === 1, 'H restored');
+    LB.use('A'); ok(LB.got('numbers', 'look') === aLook, 'A restored');
+    LB.replace({ weeks: [{ id: 'wabc', words: [{ c: '學' }] }] }); ok(LB.state().weeks.length === 0, 'A keeps no weeks');
+    LB.use('H'); const keep = JSON.parse(JSON.stringify(LB.state()));
+    LB.replace({ weeks: [{ id: '<b>', words: [] }, { id: 'wabc', name: '', words: [{ c: '<b>學', j: 'hok6<', e: 'learn <i>', p: '<svg>' }, { c: 'abc' }, 'junk', { c: '學' }] }], done: { 'wk-wabc': { test: 99, look: 9, nope: 2 }, 'wk-nope': { look: 1 } } });
+    const bw = LB.state().weeks, bd = LB.state().done;
+    ok(bw.length === 1 && bw[0].name === 'This week' && bw[0].words.length === 1 && bw[0].words[0].c === '學' && bw[0].words[0].j === 'hok6' && bw[0].words[0].e === 'learn i' && bw[0].words[0].p === 'svg' && bd['wk-wabc'].test === 1 && !bd['wk-wabc'].nope && !bd['wk-nope'], 'bad weeks cleaned ' + JSON.stringify(bw));
+    LB.replace(keep);
+
+    /* Sync between devices, against a pretend GitHub */
+    const API = 'https://api.github.com/', gh = { gists: {}, calls: [], token: 'ghp_' + 'T'.repeat(36), down: false, n: 0, others: [] };
+    w.fetch = async (url, o) => {
+      o = o || {}; const m = o.method || 'GET', path = url.slice(API.length), hd = o.headers || {};
+      const res = (status, body) => ({ ok: status >= 200 && status < 300, status, headers: { get: () => null }, json: async () => JSON.parse(JSON.stringify(body)) });
+      if (!url.startsWith(API)) { ok(!JSON.stringify(o).includes(gh.token), 'the token only goes to GitHub'); return res(500, {}); }
+      if (gh.down) throw new TypeError('Failed to fetch');
+      gh.calls.push(m + ' ' + path); ok(o.cache === 'no-store', 'sync is never cached');
+      if (hd.Authorization !== 'Bearer ' + gh.token) return res(401, { message: 'Bad credentials' });
+      const body = o.body ? JSON.parse(o.body) : null, g = gh.gists[path.replace(/^gists\//, '')];
+      const pg = /^gists\?per_page=100&page=(\d+)$/.exec(path);
+      if (m === 'GET' && pg) { const all = [...gh.others, ...Object.values(gh.gists).map((x) => ({ id: x.id, created_at: x.created, updated_at: x.updated, files: { 'little-bao.json': { filename: 'little-bao.json' } } }))]; return res(200, all.slice((pg[1] - 1) * 100, pg[1] * 100)); }
+      if (m === 'POST' && path === 'gists') { const id = (++gh.n).toString(16).padStart(32, 'a'); gh.gists[id] = { id, public: body.public, created: new Date().toISOString(), updated: new Date().toISOString(), files: body.files }; return res(201, { id }); }
+      if (!g) return res(404, { message: 'Not Found' });
+      if (m === 'GET') return res(200, { id: g.id, files: { 'little-bao.json': { content: g.files['little-bao.json'].content, truncated: false } } });
+      if (m === 'PATCH') { Object.assign(g.files, body.files); g.updated = new Date().toISOString(); return res(200, { id: g.id }); }
+      return res(400, {});
+    };
+    const gist = () => Object.values(gh.gists)[0], remote = () => JSON.parse(gist().files['little-bao.json'].content).profiles;
+    const setRemote = (fn) => { const x = JSON.parse(gist().files['little-bao.json'].content); fn(x.profiles); gist().files['little-bao.json'] = { content: JSON.stringify(x) }; };
+    const writes = () => gh.calls.filter((c) => c.startsWith('PATCH')).length;
+    LB.sync.wait = 60; LB.use('A'); LB.mark('numbers', 'look', 3); LB.use('H'); const aNum = 3;
+    w.localStorage.removeItem('kids-gist-key');
+    await go('#/grownups'); ok($('[data-token]') && $('[data-syncon]') && !LB.sync.on() && !$('[data-syncnow]') && !$('[data-shared]'), 'sync is off'); fits('sync off');
+    $('[data-token]').value = 'my password'; $('[data-syncon]').click(); await wait(20);
+    ok(/does not look like/.test($('[data-syncnote]').textContent) && !gh.calls.length, 'not a token');
+    $('[data-token]').value = 'ghp_' + 'W'.repeat(36); $('[data-syncon]').click();
+    ok(await until(() => /did not accept/.test($('[data-syncnote]').textContent), 3000) && !LB.sync.on() && !w.localStorage.getItem('little-bao-sync') && !$('[data-syncon]').disabled, 'wrong token refused');
+    gh.calls.length = 0; $('[data-token]').value = ' ' + gh.token + '\n'; $('[data-syncon]').click();
+    ok(await until(() => $('[data-syncnow]'), 3000) && LB.sync.on(), 'sync turned on');
+    const g1 = gist();
+    ok(Object.keys(gh.gists).length === 1 && g1.public === false && gh.calls.join() === `GET gists?per_page=100&page=1,POST gists,GET gists/${g1.id}`, 'gist made, nothing more to write: ' + gh.calls.join());
+    ok(remote().H.weeks.length === 1 && remote().H.done[wid].test === 1 && remote().A.done.numbers.look === aNum && remote().A.weeks.length === 0 && !('voice' in remote().A), 'gist holds both children but no settings');
+    ok(!d.documentElement.innerHTML.includes(gh.token) && JSON.parse(w.localStorage.getItem('little-bao-sync')).token === gh.token && /Last synced just now/.test($('[data-syncnote]').textContent) && $('.grown a[href^="https://gist.github.com/"]'), 'sync status; token kept but not shown'); fits('sync on');
+
+    /* Another device played and edited */
+    const myJp = LB.state().jyutping, t0 = Date.now();
+    setRemote((p) => {
+      p.A.done.fruit = { look: 5 }; p.A.done.numbers.look = 1; p.A.days.push('2026-01-05');
+      p.H.weeks[0].name = 'Old name'; p.H.weeks[0].edited = 1;
+      p.H.weeks.push({ id: 'wzz9', name: 'From the iPad', made: '2099-01-01', edited: t0, words: [{ c: '光', j: 'gwong1', e: 'light', p: '' }] });
+      p.H.done['wk-wzz9'] = { look: 1 }; p.H.jyutping = !myJp;
+    });
+    await go('#/'); await LB.sync.now();
+    const sw = LB.state().weeks;
+    ok(sw.length === 2 && sw[0].id === 'wzz9' && sw[1].name === 'Week 1 <b>x</b>' && LB.got('wk-wzz9', 'look') === 1 && LB.state().jyutping === myJp, 'new week arrives, newer edit kept, settings stay ' + JSON.stringify(sw.map((x) => x.name)));
+    ok(await until(() => $('.exam-card b') && $('.exam-card b').textContent === 'From the iPad', 2000), 'home redrawn');
+    LB.use('A'); ok(LB.got('fruit', 'look') === 5 && LB.got('numbers', 'look') === aNum && LB.state().days.includes('2026-01-05'), 'best scores and days merged'); LB.use('H');
+    ok(remote().H.weeks[1].name === 'Week 1 <b>x</b>' && remote().A.done.numbers.look === aNum && !('jyutping' in remote().H), 'merged progress written back');
+    const w0 = writes(); await LB.sync.now(); ok(writes() === w0, 'nothing more to write');
+
+    /* Changes here are sent */
+    LB.mark('fruit', 'say', 2); ok(await until(() => remote().H.done.fruit && remote().H.done.fruit.say === 2, 3000), 'progress sent after playing');
+    await go('#/exam-edit/wzz9'); const ed = LB.state().weeks[0]; $('[data-add]').value = '真'; $('[data-addgo]').click();
+    ok(await until(() => remote().H.weeks[0].words.length === 2, 3000) && LB.state().weeks[0] === ed && ed.words.length === 2, 'edited week sent, same week kept');
+    change($('[data-name]'), 'iPad week'); ok(await until(() => remote().H.weeks[0].name === 'iPad week', 3000), 'week name sent');
+    setRemote((p) => { p.H.weeks = p.H.weeks.filter((x) => x.id !== 'wzz9'); p.H.gone.wzz9 = Date.now() + 1000; delete p.H.done['wk-wzz9']; });
+    await LB.sync.now(); ok(await until(() => w.location.hash === '#/exam', 2000) && !LB.state().weeks.some((x) => x.id === 'wzz9') && !LB.state().done['wk-wzz9'], 'week deleted on another device');
+    await go('#/exam-edit/new'); await wait(30); const tmp = LB.state().weeks[0]; $('[data-add]').value = '日'; $('[data-addgo]').click();
+    ok(tmp && tmp.id !== wk.id && await until(() => remote().H.weeks.some((x) => x.id === tmp.id), 3000), 'new week sent');
+    const stale = remote().H.weeks.find((x) => x.id === tmp.id);
+    w.confirm = () => true; $('[data-drop]').click();
+    ok(await until(() => !remote().H.weeks.some((x) => x.id === tmp.id) && remote().H.gone[tmp.id] > 0, 3000), 'deleted week sent');
+    setRemote((p) => { p.H.weeks.push(stale); delete p.H.gone[tmp.id]; }); /* a device that has not heard yet */
+    await LB.sync.now(); ok(!LB.state().weeks.some((x) => x.id === tmp.id) && !remote().H.weeks.some((x) => x.id === tmp.id) && remote().H.gone[tmp.id] > 0, 'deleted week stays deleted');
+
+    /* Erasing */
+    LB.use('A'); setRemote((p) => { p.A = { done: {}, lessons: {}, days: [], weeks: [], gone: {}, reset: Date.now() }; });
+    await LB.sync.now(); ok(LB.got('fruit', 'look') === 0 && LB.got('numbers', 'look') === 0 && LB.state().days.length === 0, 'erased on another device');
+    LB.use('H'); ok(LB.got('fruit', 'say') === 2 && LB.state().weeks.length === 1, 'the other child is not erased'); LB.use('A');
+    LB.mark('fruit', 'look', 3); ok(await until(() => remote().A.done.fruit && remote().A.done.fruit.look === 3, 3000), 'playing after an erase is kept');
+    LB.state().slow = true; LB.save(); await go('#/grownups'); let asked = ''; w.confirm = (q) => { asked = q; return true; }; $('[data-reset]').click();
+    ok(/every synced device/.test(asked) && await until(() => !remote().A.done.fruit && remote().A.reset > 0, 3000) && LB.got('fruit', 'look') === 0 && LB.state().slow === true, 'erase reaches the gist; settings stay');
+    LB.absorb({ A: { done: { fruit: { look: 4 } } } }, true); ok(LB.got('fruit', 'look') === 4, 'a backup opened after an erase is added');
+    ok(await until(() => remote().A.done.fruit && remote().A.done.fruit.look === 4, 3000), 'opened backup sent');
+
+    /* Problems */
+    const goodToken = gh.token; gh.token = 'ghp_' + 'R'.repeat(36);
+    await LB.sync.now(); await go('#/'); ok($('.sync-warn') && $('.sync-warn').getAttribute('href') === '#/grownups', 'home says sync stopped'); fits('sync warning');
+    await go('#/grownups'); ok(/did not accept the token/.test($('[data-syncnote]').textContent), 'grown-ups page says why');
+    const c0 = gh.calls.length; LB.mark('fruit', 'say', 1); await wait(250); ok(gh.calls.length === c0, 'a refused token is not retried by itself');
+    gh.token = goodToken; $('[data-syncnow]').click(); ok(await until(() => /Last synced/.test($('[data-syncnote]').textContent), 3000) && remote().A.done.fruit.say === 1, 'sync now');
+    gh.down = true; await LB.sync.now(); ok(/Could not reach GitHub/.test($('[data-syncnote]').textContent), 'offline');
+    await go('#/'); ok(!$('.sync-warn'), 'being offline is not a warning'); gh.down = false;
+
+    /* Turning it off, and a second device finding the same gist */
+    await go('#/grownups'); w.confirm = () => true; $('[data-syncoff]').click();
+    ok(!LB.sync.on() && !w.localStorage.getItem('little-bao-sync') && $('[data-token]'), 'sync turned off');
+    const c1 = gh.calls.length; LB.mark('fruit', 'say', 3); await wait(250); ok(gh.calls.length === c1, 'nothing sent when off');
+    gh.others = Array.from({ length: 130 }, (_, i) => ({ id: (i + 1).toString(16).padStart(32, 'c'), created_at: '2020-01-01T00:00:00Z', updated_at: '2020-01-01T00:00:00Z', files: { 'notes.md': {} } }));
+    gh.others.push({ id: 'f'.repeat(32), created_at: '2099-01-01T00:00:00Z', updated_at: '2099-01-01T00:00:00Z', files: { 'little-bao.json': {} } }); /* made a moment later by another device */
+    gh.calls.length = 0; $('[data-token]').value = gh.token; $('[data-syncon]').click();
+    ok(await until(() => LB.sync.on() && $('[data-syncnow]'), 3000) && gh.calls.slice(0, 2).join() === 'GET gists?per_page=100&page=1,GET gists?per_page=100&page=2' && !gh.calls.includes('POST gists') && gh.calls.includes('GET gists/' + g1.id) && remote().A.done.fruit.say === 3, 'another device finds the oldest Little Bao gist ' + gh.calls.join());
+    gh.others = [];
+    LB.sync.off(); w.localStorage.setItem('kids-gist-key', gh.token); await go('#/grownups');
+    ok($('[data-shared]') && !d.documentElement.innerHTML.includes(gh.token), 'offers the token from the other apps'); $('[data-shared]').click();
+    ok(await until(() => LB.sync.on() && $('[data-syncnow]'), 3000) && w.localStorage.getItem('kids-gist-key') === gh.token, 'uses the token from the other apps');
+    LB.sync.off(); w.localStorage.removeItem('kids-gist-key'); LB.use('H');
+
+    /* No voice */
+    LB.voice = () => null; await go('#/'); ok($('.notice'), 'no voice notice'); await go('#/grownups'); ok($('details[open]'), 'voice help open');
+
+    /* Phone width */
+    f.style.width = '360px'; await wait(50);
+    LB.use('A');
+    for (const h of ['#/', '#/topic/fruit', '#/look/fruit', '#/listen/fruit', '#/say/fruit', '#/write/fruit', '#/class/pictures', '#/class/tones', '#/class/count', '#/class/add', '#/class/minus', '#/grownups', '#/nope']) { await go(h); await wait(30); fits('phone ' + h); ok($('main').textContent.length > 10, h); }
+    LB.use('H');
+    for (const h of ['#/', '#/exam', '#/exam-edit/' + wk.id, '#/look/' + wid, '#/listen/' + wid, '#/write/' + wid, '#/test/' + wid, '#/who', '#/grownups']) { await go(h); await wait(60); fits('phone H ' + h); ok($('main').textContent.length > 10, h); }
+
+    log.unshift((bad ? 'FAILED ' + bad : 'PASS') + ` (${checks} checks, ${T.length} topics, ${T.reduce((a, t) => a + t.words.length, 0)} words)`);
+  } catch (e) { log.unshift('FAILED ' + e.stack); }
+  mine().forEach((k) => localStorage.removeItem(k)); before.forEach(([k, v]) => localStorage.setItem(k, v));
+  document.getElementById('out').textContent = log.join('\n');
+};
+</script>
